@@ -23,6 +23,22 @@ import type { Folder, Link } from '@/types';
 
 import { fileTimestamp, shareFile, writeCacheFile } from './files';
 import type { ParsedLink } from './import-export';
+import { isValidUrl } from '@/utils/url';
+
+const MAX_URL = 2048;
+const MAX_TITLE = 300;
+const MAX_TEXT = 5000;
+const MAX_NAME = 100;
+const MAX_TAG = 50;
+const MAX_TAGS = 50;
+const MAX_LINKS = 1000;
+
+/** Coerce untrusted input to a trimmed, length-capped string; non-strings become undefined. */
+function str(value: unknown, max: number): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const v = value.trim().slice(0, max);
+  return v || undefined;
+}
 
 /** A folder plus its links, as written to a `.linkvault` file or a QR code. */
 export interface FolderBundle {
@@ -99,28 +115,41 @@ export function parseFolderBundle(text: string): FolderBundle | null {
     return null;
   }
 
-  const obj = data as Partial<FolderBundle> | null;
-  if (!obj || obj.app !== 'LinkVault' || obj.type !== 'folder-share') return null;
-  if (!obj.folder?.name || !Array.isArray(obj.links)) return null;
+  const obj = data as Record<string, any> | null;
+  if (!obj || typeof obj !== 'object' || obj.app !== 'LinkVault' || obj.type !== 'folder-share') {
+    return null;
+  }
+  const name = str(obj.folder?.name, MAX_NAME);
+  if (!name || !Array.isArray(obj.links)) return null;
+
+  const links: FolderBundle['links'] = [];
+  for (const l of obj.links.slice(0, MAX_LINKS)) {
+    const url = str(l?.url, MAX_URL);
+    if (!url || !isValidUrl(url)) continue; // http(s) only: drops intent:, file:, javascript:, ...
+    links.push({
+      url,
+      title: str(l.title, MAX_TITLE),
+      description: str(l.description, MAX_TEXT) ?? null,
+      notes: str(l.notes, MAX_TEXT) ?? null,
+      tags: Array.isArray(l.tags)
+        ? l.tags
+            .map((t: unknown) => str(t, MAX_TAG))
+            .filter((t: string | undefined): t is string => !!t)
+            .slice(0, MAX_TAGS)
+        : [],
+    });
+  }
 
   return {
     app: 'LinkVault',
     type: 'folder-share',
     version: typeof obj.version === 'number' ? obj.version : 1,
     folder: {
-      name: String(obj.folder.name),
-      icon: obj.folder.icon ? String(obj.folder.icon) : undefined,
-      color: obj.folder.color ? String(obj.folder.color) : undefined,
+      name,
+      icon: str(obj.folder.icon, MAX_NAME),
+      color: str(obj.folder.color, MAX_NAME),
     },
-    links: obj.links
-      .filter((l): l is FolderBundle['links'][number] => Boolean(l?.url))
-      .map((l) => ({
-        url: String(l.url),
-        title: l.title ? String(l.title) : undefined,
-        description: l.description ?? null,
-        notes: l.notes ?? null,
-        tags: Array.isArray(l.tags) ? l.tags.map(String) : [],
-      })),
+    links,
   };
 }
 

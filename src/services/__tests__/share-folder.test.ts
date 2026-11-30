@@ -116,6 +116,34 @@ describe('parseFolderBundle', () => {
     expect(parseFolderBundle(json)?.links).toHaveLength(1);
   });
 
+  it('drops non-http(s) URLs and coerces/limits untrusted fields', () => {
+    const json = JSON.stringify({
+      app: 'LinkVault',
+      type: 'folder-share',
+      folder: { name: 'X' },
+      links: [
+        { url: 'intent://evil#Intent;end' },
+        { url: 'file:///etc/passwd' },
+        { url: 'javascript:alert(1)' },
+        { url: { a: 1 } },
+        {
+          url: 'https://ok.com',
+          title: 42,
+          description: { x: 1 },
+          notes: 'n'.repeat(99999),
+          tags: ['a', { b: 1 }, 't'.repeat(500)],
+        },
+      ],
+    });
+    const links = parseFolderBundle(json)!.links;
+    expect(links).toHaveLength(1);
+    expect(links[0].title).toBeUndefined();
+    expect(links[0].description).toBeNull();
+    expect(links[0].notes!.length).toBe(5000);
+    expect(links[0].tags).toHaveLength(2);
+    expect(links[0].tags![1].length).toBe(50);
+  });
+
   it('files every link into the bundle folder when converted', () => {
     const bundle = parseFolderBundle(JSON.stringify(buildFolderBundle(folder, links)))!;
     const parsed = bundleToParsedLinks(bundle);
