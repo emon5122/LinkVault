@@ -37,7 +37,7 @@ jobs:
         id: release
         with:
           release-type: node
-          token: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
+          token: ${{ github.token }}
 
       # Everything below runs only on the push that actually cuts a release.
       - name: Start release + F-Droid APK builds for the new tag
